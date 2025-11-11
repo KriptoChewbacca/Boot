@@ -10,7 +10,6 @@ env:
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
 
-# Minimal permissions for all jobs
 permissions:
   contents: read
 
@@ -18,138 +17,116 @@ jobs:
   msrv-check:
     name: Verify Toolchain
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v3
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Verify repository root and toolchain file
+      - name: Show repo + ensure main/develop
         run: |
-          pwd
-          ls -la
-          test -f rust-toolchain.toml || test -f rust-toolchain || (echo "rust-toolchain(.toml) not found in $PWD" && exit 1)
-          echo "Found toolchain file."
+          git remote show origin
+          # Upewnij się że referencje bazowe są dostępne (w razie wywołań diff przez inne akcje)
+          git fetch --prune origin main || true
+          git fetch --prune origin develop || true
+          git branch -a
+          test -f rust-toolchain.toml || test -f rust-toolchain || (echo "Brak rust-toolchain(.toml)" && exit 1)
 
-      - name: Install Rust toolchain (from rust-toolchain.toml)
+      - name: Install Rust (nightly)
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
           components: rustfmt, clippy
 
-      - name: Show active toolchain
+      - name: Show toolchain
         run: |
           rustc -Vv
           rustup show active-toolchain
 
   check-matrix:
-    name: Check - ${{ matrix.features.name }}
+    name: Cargo Check (features=${{ matrix.feature.name }})
     runs-on: ubuntu-latest
     needs: msrv-check
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
-        features:
-          - name: "no-features"
-            flags: ""
-          - name: "pumpfun"
-            flags: "pumpfun"
-          - name: "orca"
-            flags: "orca"
-          - name: "raydium"
-            flags: "raydium"
-          - name: "zk-enabled"
-            flags: "zk_enabled"
-          - name: "mock-mode"
-            flags: "mock-mode"
-          - name: "test-utils"
-            flags: "test_utils"
-          - name: "dex-all"
-            flags: "dex-all"
-          - name: "production-combo"
-            flags: "pumpfun,orca,zk_enabled"
-          - name: "dex-all-zk"
-            flags: "dex-all,zk_enabled"
-          - name: "all-features"
-            flags: "--all-features"
-    
+        feature:
+          - { name: "no-features", flags: "" }
+          - { name: "pumpfun", flags: "pumpfun" }
+          - { name: "orca", flags: "orca" }
+          - { name: "raydium", flags: "raydium" }
+          - { name: "zk-enabled", flags: "zk_enabled" }
+          - { name: "mock-mode", flags: "mock-mode" }
+          - { name: "test-utils", flags: "test_utils" }
+          - { name: "dex-all", flags: "dex-all" }
+          - { name: "production-combo", flags: "pumpfun,orca,zk_enabled" }
+          - { name: "dex-all-zk", flags: "dex-all,zk_enabled" }
+          - { name: "all-features", flags: "--all-features" }
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Install Rust toolchain (from rust-toolchain.toml)
+      - name: Install Rust (nightly)
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
-      
-      - name: Cache cargo registry
-        uses: actions/cache@v3
+
+      - name: Cache (smart)
+        uses: Swatinem/rust-cache@v2
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-      
-      - name: Cache cargo index
-        uses: actions/cache@v3
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
-      
-      - name: Cache cargo build
-        uses: actions/cache@v3
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-${{ matrix.features.name }}-${{ hashFiles('**/Cargo.lock') }}
-      
-      - name: Run cargo check
-        shell: bash
+          shared-key: check-${{ matrix.feature.name }}
+
+      - name: Cargo check
         run: |
-          if [ -z "${{ matrix.features.flags }}" ]; then
-            echo "Running: cargo check"
+          if [ -z "${{ matrix.feature.flags }}" ]; then
+            echo "cargo check"
             cargo check
-          elif [[ "${{ matrix.features.flags }}" == "--all-features" ]]; then
-            echo "Running: cargo check --all-features"
+          elif [ "${{ matrix.feature.flags }}" = "--all-features" ]; then
             cargo check --all-features
           else
-            echo "Running: cargo check --features ${{ matrix.features.flags }}"
-            cargo check --features "${{ matrix.features.flags }}"
+            cargo check --features "${{ matrix.feature.flags }}"
           fi
 
   clippy-check:
-    name: Clippy Analysis
+    name: Clippy
     runs-on: ubuntu-latest
     needs: msrv-check
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Install Rust toolchain with clippy
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rust + clippy
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
           components: clippy
-      
-      - name: Run clippy (strict mode with pedantic lints)
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
+      - name: Run clippy
         run: |
-          echo "Running clippy with --all-features, -D warnings (default lints), and -W clippy::pedantic"
-          # Note: Some pedantic lints are allowed as they are overly strict or stylistic
-          cargo clippy --all-features -- -D warnings -W clippy::pedantic -A clippy::doc-markdown -A clippy::must-use-candidate -A non-snake-case
+          cargo clippy --all-features -- -D warnings -W clippy::pedantic \
+            -A clippy::doc-markdown -A clippy::must-use-candidate -A non-snake-case
 
   format-check:
-    name: Format Check
+    name: Format
     runs-on: ubuntu-latest
     needs: msrv-check
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Install Rust toolchain with rustfmt
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rust + rustfmt
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
           components: rustfmt
-      
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: fmt
       - name: Check formatting
         run: cargo fmt -- --check
 
@@ -157,96 +134,74 @@ jobs:
     name: Dependency Compliance
     runs-on: ubuntu-latest
     needs: msrv-check
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@v3
-
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: deny
       - name: Install cargo-deny
-        run: |
-          cargo install --locked cargo-deny || cargo install cargo-deny
-      
-      - name: Run cargo-deny checks
-        run: |
-          echo "Running cargo-deny to check for duplicate deps, bans, and licenses"
-          cargo deny check
+        run: cargo install --locked cargo-deny || cargo install cargo-deny
+      - name: Run cargo-deny
+        run: cargo deny check
 
   test-matrix:
-    name: Test - ${{ matrix.features.name }}
+    name: Tests (features=${{ matrix.feature.name }})
     runs-on: ubuntu-latest
     needs: msrv-check
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
-        features:
-          - name: "default"
-            flags: ""
-          - name: "pumpfun"
-            flags: "pumpfun"
-          - name: "orca"
-            flags: "orca"
-          - name: "zk-enabled"
-            flags: "zk_enabled"
-          - name: "all-features"
-            flags: "--all-features"
-    
+        feature:
+          - { name: "default", flags: "" }
+          - { name: "pumpfun", flags: "pumpfun" }
+          - { name: "orca", flags: "orca" }
+          - { name: "zk-enabled", flags: "zk_enabled" }
+          - { name: "all-features", flags: "--all-features" }
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Install Rust toolchain
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rust
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
-      
-      - name: Cache cargo registry
-        uses: actions/cache@v3
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-      
-      - name: Cache cargo index
-        uses: actions/cache@v3
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
-      
-      - name: Cache cargo build
-        uses: actions/cache@v3
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-test-${{ matrix.features.name }}-${{ hashFiles('**/Cargo.lock') }}
-      
+          shared-key: test-${{ matrix.feature.name }}
       - name: Run tests
-        shell: bash
         run: |
-          if [ -z "${{ matrix.features.flags }}" ]; then
-            echo "Running: cargo test"
+          if [ -z "${{ matrix.feature.flags }}" ]; then
             cargo test
-          elif [[ "${{ matrix.features.flags }}" == "--all-features" ]]; then
-            echo "Running: cargo test --all-features"
+          elif [ "${{ matrix.feature.flags }}" = "--all-features" ]; then
             cargo test --all-features
           else
-            echo "Running: cargo test --features ${{ matrix.features.flags }}"
-            cargo test --features "${{ matrix.features.flags }}"
+            cargo test --features "${{ matrix.feature.flags }}"
           fi
 
   summary:
-    name: Build Matrix Summary
+    name: Summary
     runs-on: ubuntu-latest
-    needs: [msrv-check, check-matrix, clippy-check, format-check, cargo-deny, test-matrix]
     if: always()
-    permissions:
-      contents: read
+    needs:
+      - msrv-check
+      - check-matrix
+      - clippy-check
+      - format-check
+      - cargo-deny
+      - test-matrix
     steps:
-      - name: Summary
+      - name: Build matrix summary
         run: |
-          echo "## Build Matrix Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- MSRV Check: ${{ needs.msrv-check.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Feature Matrix: ${{ needs.check-matrix.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Test Matrix: ${{ needs.test-matrix.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Clippy: ${{ needs.clippy-check.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Format: ${{ needs.format-check.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Dependency Compliance: ${{ needs.cargo-deny.result }}" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Build Matrix Results"
+            echo "- MSRV: ${{ needs.msrv-check.result }}"
+            echo "- Check: ${{ needs.check-matrix.result }}"
+            echo "- Tests: ${{ needs.test-matrix.result }}"
+            echo "- Clippy: ${{ needs.clippy-check.result }}"
+            echo "- Format: ${{ needs.format-check.result }}"
+            echo "- Deny: ${{ needs.cargo-deny.result }}"
+          } >> "$GITHUB_STEP_SUMMARY"
