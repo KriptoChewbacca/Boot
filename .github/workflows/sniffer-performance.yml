@@ -1,4 +1,4 @@
-name: Sniffer Performance Tests
+name: Sniffer Performance
 
 on:
   push:
@@ -17,99 +17,68 @@ env:
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   benchmark:
-    name: Run Benchmarks
+    name: Benchmarks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Install Rust toolchain (nightly via rust-toolchain.toml)
+      - name: Rust (nightly)
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
 
-      - name: Show active toolchain
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: benches
+
+      - name: Run benches
         run: |
-            rustc -Vv
-            rustup show active-toolchain
-
-      - name: Cache cargo registry
-        uses: actions/cache@v3
-        with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Cache cargo index
-        uses: actions/cache@v3
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Cache cargo build
-        uses: actions/cache@v3
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Run benchmarks
-        run: |
+          set -e
           cargo bench --bench prefilter_bench -- --output-format bencher | tee prefilter_bench.txt
           cargo bench --bench extractor_bench -- --output-format bencher | tee extractor_bench.txt
           cargo bench --bench analytics_bench -- --output-format bencher | tee analytics_bench.txt
 
-      - name: Store benchmark results
+      - name: Parse simple stats
+        run: |
+          for f in *_bench.txt; do
+            echo "# $f" >> bench_summary.md
+            grep "time:" "$f" | head -n 10 >> bench_summary.md || true
+            echo "" >> bench_summary.md
+          done
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-results
+          name: bench-results
           path: |
             *_bench.txt
-
-      - name: Check performance regression (placeholder thresholds)
-        run: |
-          echo "Checking benchmark thresholds..."
-          [ -f prefilter_bench.txt ] && echo "✓ Prefilter benchmark completed"
-          [ -f extractor_bench.txt ] && echo "✓ Extractor benchmark completed"
-          [ -f analytics_bench.txt ] && echo "✓ Analytics benchmark completed"
+            bench_summary.md
 
   stress-test:
-    name: Run Stress Tests
+    name: Stress (placeholder)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Install Rust toolchain (nightly via rust-toolchain.toml)
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rust (nightly)
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly
-
-      - name: Show active toolchain
-        run: |
-            rustc -Vv
-            rustup show active-toolchain
-
-      - name: Cache cargo registry
-        uses: actions/cache@v3
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Cache cargo index
-        uses: actions/cache@v3
-        with:
-          path: ~/.cargo/git
-          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Cache cargo build
-        uses: actions/cache@v3
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ hashFiles('**/Cargo.lock') }}
-
+          shared-key: stress
       - name: Run stress tests
         run: |
-          echo "No stress tests implemented yet - placeholder step"
+          echo "Brak realnych testów stress – dodaj je tutaj kiedy będą gotowe."
