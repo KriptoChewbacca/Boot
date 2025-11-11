@@ -1,0 +1,110 @@
+name: Copilot Auto PR
+
+on:
+  push:
+    branches:
+      - 'copilot/**'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Base branch to open PR against (default: repo HEAD or main)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  create-pr:
+    name: Create or Update PR from copilot branch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node (for tools/scripts if needed)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Determine base branch
+        id: base
+        shell: bash
+        run: |
+          set -e
+          # 1) Use manual input if provided
+          BASE="${{ github.event.inputs.base }}"
+          # 2) Otherwise detect repo HEAD branch
+          if [ -z "$BASE" ]; then
+            BASE=$(git remote show origin | awk '/HEAD branch/ {print $NF}')
+          fi
+          # 3) Fallback to main
+          if [ -z "$BASE" ]; then
+            BASE=main
+          fi
+          echo "Using base: $BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+
+          # Make sure we have the base ref locally
+          git fetch --prune origin "$BASE" || true
+          git branch --track "$BASE" "origin/$BASE" 2>/dev/null || true
+          git rev-parse "origin/$BASE"
+
+      - name: Generate diff summary
+        id: diff
+        shell: bash
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          set -e
+          echo "## Diff vs ${BASE}" > pr_body.md
+          echo "" >> pr_body.md
+
+          # File changes
+          echo "### Changed files" >> pr_body.md
+          git diff --name-status "origin/${BASE}"...HEAD >> pr_body.md || true
+          echo "" >> pr_body.md
+
+          # Short commit log
+          echo "### Commits" >> pr_body.md
+          git log --oneline --no-decorate "origin/${BASE}..HEAD" >> pr_body.md || true
+          echo "" >> pr_body.md
+
+          # Optional: first 200 lines of patch for quick glance
+          echo "### Patch (first 200 lines)" >> pr_body.md
+          git diff --unified=1 "origin/${BASE}"...HEAD | head -n 200 >> pr_body.md || true
+          echo "" >> pr_body.md
+
+          echo "body_path=pr_body.md" >> "$GITHUB_OUTPUT"
+
+      - name: Upload PR body artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-body
+          path: pr_body.md
+
+      - name: Create or update PR
+        id: cpr
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: 'chore: update PR body (auto)'
+          title: 'Auto PR: ${GITHUB_REF_NAME} -> ${{ steps.base.outputs.base }}'
+          body-path: ${{ steps.diff.outputs.body_path }}
+          branch: ${{ github.ref_name }}
+          base: ${{ steps.base.outputs.base }}
+          draft: false
+          delete-branch: false
+          labels: |
+            automated
+            copilot
+
+      - name: Show PR URL
+        if: always()
+        run: |
+          echo "PR number: ${{ steps.cpr.outputs.pull-request-number }}"
+          echo "PR URL:    ${{ steps.cpr.outputs.pull-request-url }}"
