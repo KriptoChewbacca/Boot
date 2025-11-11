@@ -1,0 +1,101 @@
+# cargo-deny configuration
+# https://embarkstudios.github.io/cargo-deny/
+
+# Note: This file is checked by CI to ensure dependency compliance
+
+[advisories]
+# Advisory database configuration
+# db-path defaults to $CARGO_HOME/advisory-dbs
+# db-urls defaults to ["https://github.com/rustsec/advisory-db"]
+ignore = [
+    # Transitive dependencies from Solana SDK - cannot be fixed at this level
+    "RUSTSEC-2021-0145", # atty unmaintained/unsound - transitive via solana-logger
+    "RUSTSEC-2024-0375", # atty unmaintained - transitive via solana-logger
+    "RUSTSEC-2024-0344", # curve25519-dalek timing issue - transitive via ed25519-dalek
+    "RUSTSEC-2022-0093", # ed25519-dalek double public key signing - transitive
+    "RUSTSEC-2024-0388", # derivative unmaintained - transitive
+    "RUSTSEC-2021-0141", # dotenv unmaintained - we use this directly but it's stable
+    "RUSTSEC-2025-0057", # fxhash unmaintained - transitive via solana
+    "RUSTSEC-2024-0384", # instant unmaintained - transitive
+    "RUSTSEC-2024-0436", # paste unmaintained - transitive
+    "RUSTSEC-2024-0437", # protobuf recursion - transitive
+]
+
+[licenses]
+# License compliance configuration
+# Allow common open source licenses used in Rust/Solana ecosystem
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "CC0-1.0",
+    "MPL-2.0",
+    "OpenSSL",
+    "BSL-1.0",
+    "OFL-1.1",
+    "LicenseRef-UFL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+
+# Some crates may have ambiguous licenses or special cases
+[[licenses.clarify]]
+crate = "ring"
+expression = "MIT AND ISC AND OpenSSL"
+license-files = [
+    { path = "LICENSE", hash = 0xbd0eed23 }
+]
+
+[licenses.private]
+# Ignore workspace crates that are unpublished (like Ultra)
+ignore = true
+registries = []
+
+[bans]
+# Crate bans and duplicate detection
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = [
+    # Ban known problematic crates (currently none - openssl is transitively required by Solana SDK)
+    # { name = "openssl", reason = "Use rustls instead for better portability" },
+    # { name = "openssl-sys", reason = "Use rustls instead for better portability" },
+]
+
+# Allow specific duplicate versions that are hard to resolve
+skip = [
+    # base64 has multiple versions in the ecosystem
+    { name = "base64", version = "*" },
+    # syn is commonly duplicated between proc-macro crates
+    { name = "syn", version = "*" },
+    # Windows-specific crates often have duplicates
+    { name = "windows-sys", version = "*" },
+    { name = "windows-targets", version = "*" },
+    { name = "windows_x86_64_msvc", version = "*" },
+    { name = "windows_x86_64_gnu", version = "*" },
+    { name = "windows_aarch64_msvc", version = "*" },
+    { name = "windows_i686_msvc", version = "*" },
+]
+
+skip-tree = []
+
+[sources]
+# Source repository configuration
+unknown-registry = "warn"
+unknown-git = "warn"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

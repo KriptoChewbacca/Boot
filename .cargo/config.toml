@@ -1,0 +1,42 @@
+# Cargo configuration with convenient aliases for feature matrix testing
+#
+# Usage:
+#   cargo check-default         # Check with no features
+#   cargo check-pumpfun        # Check with pumpfun feature
+#   cargo check-orca           # Check with orca feature
+#   cargo check-raydium        # Check with raydium feature
+#   cargo check-zk             # Check with zk_enabled feature
+#   cargo check-mock           # Check with mock-mode feature
+#   cargo check-test-utils     # Check with test_utils feature
+#   cargo check-dex-all        # Check with dex-all meta-feature
+#   cargo check-prod           # Check production combo (pumpfun,orca,zk_enabled)
+#   cargo check-all            # Check with all features
+#   cargo test-matrix          # Run full feature matrix locally
+
+[alias]
+# Individual feature checks
+check-default = "check --no-default-features"
+check-pumpfun = "check --features pumpfun"
+check-orca = "check --features orca"
+check-raydium = "check --features raydium"
+check-zk = "check --features zk_enabled"
+check-mock = "check --features mock-mode"
+check-test-utils = "check --features test_utils"
+check-dex-all = "check --features dex-all"
+
+# Common production combinations
+check-prod = "check --features pumpfun,orca,zk_enabled"
+check-dex-all-zk = "check --features dex-all,zk_enabled"
+
+# Comprehensive checks
+check-all = "check --all-features"
+test-all = "test --all-features"
+
+# Test matrix - run all combinations
+test-matrix = "!./scripts/run_build_matrix.sh"
+
+# Clippy with all features (strict mode)
+clippy-strict = "clippy --all-features -- -D warnings"
+
+# Format check
+fmt-check = "fmt -- --check"

@@ -1,0 +1,64 @@
+# Dockerfile for Ultra Sniffer - TASK 4.5
+# Multi-stage build for minimal image size
+
+# Stage 1: Build
+FROM rust:1.75-slim as builder
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y \
+    pkg-config \
+    libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+# Copy manifests (if they exist)
+# COPY Cargo.toml Cargo.lock ./
+
+# Copy source
+COPY . .
+
+# Build release binary
+# RUN cargo build --release --bin sniffer
+
+# Stage 2: Runtime
+FROM debian:bookworm-slim
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    libssl3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root user
+RUN useradd -m -u 1000 sniffer
+
+WORKDIR /app
+
+# Copy binary from builder
+# COPY --from=builder /build/target/release/sniffer /app/sniffer
+
+# Copy configuration
+COPY sniffer_config.toml /app/config.toml
+
+# Set ownership
+RUN chown -R sniffer:sniffer /app
+
+USER sniffer
+
+# Expose health check port
+EXPOSE 8080
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -f http://localhost:8080/health || exit 1
+
+# Environment variables
+ENV RUST_LOG=info
+ENV SNIFFER_CONFIG=/app/config.toml
+
+# Run sniffer
+# CMD ["/app/sniffer"]
+
+# For now, placeholder command
+CMD ["echo", "Sniffer Docker image - configure and run your binary"]

@@ -1,0 +1,189 @@
+# Prometheus Alert Rules for Sniffer - TASK 4.5
+
+groups:
+  - name: sniffer_performance
+    interval: 30s
+    rules:
+      - alert: SnifferHighDropRate
+        expr: |
+          (
+            rate(sniffer_dropped_full_buffer[1m]) 
+            / 
+            rate(sniffer_tx_seen[1m])
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer drop rate above 5%"
+          description: "Drop rate is {{ $value | humanizePercentage }}, threshold is 5%"
+          runbook: "See RUNBOOK.md - Diagnostics - High Drop Rate"
+
+      - alert: SnifferVeryHighDropRate
+        expr: |
+          (
+            rate(sniffer_dropped_full_buffer[1m]) 
+            / 
+            rate(sniffer_tx_seen[1m])
+          ) > 0.10
+        for: 1m
+        labels:
+          severity: critical
+          component: sniffer
+        annotations:
+          summary: "Sniffer drop rate above 10% - CRITICAL"
+          description: "Drop rate is {{ $value | humanizePercentage }}"
+          runbook: "See RUNBOOK.md - Immediate action required"
+
+      - alert: SnifferHighLatencyP99
+        expr: sniffer_latency_p99_us > 20000
+        for: 1m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer P99 latency above 20ms"
+          description: "P99 latency is {{ $value }}us ({{ humanizeDuration (div $value 1000000) }})"
+          runbook: "See RUNBOOK.md - Scaling"
+
+      - alert: SnifferHighQueueDepth
+        expr: |
+          (
+            sniffer_queue_depth 
+            / 
+            sniffer_channel_capacity
+          ) > 0.80
+        for: 2m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer queue depth above 80%"
+          description: "Queue depth is {{ $value | humanizePercentage }} of capacity"
+          runbook: "See RUNBOOK.md - Diagnostics - High Drop Rate"
+
+      - alert: SnifferHighMemoryUsage
+        expr: process_resident_memory_bytes{job="sniffer"} > 157286400  # 150MB
+        for: 5m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer memory usage above 150MB"
+          description: "Memory usage is {{ humanize $value }}B"
+
+      - alert: SnifferHighCPUUsage
+        expr: rate(process_cpu_seconds_total{job="sniffer"}[1m]) > 0.30  # >30%
+        for: 5m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer CPU usage above 30%"
+          description: "CPU usage is {{ $value | humanizePercentage }}"
+
+  - name: sniffer_health
+    interval: 30s
+    rules:
+      - alert: SnifferUnhealthy
+        expr: sniffer_health == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: sniffer
+        annotations:
+          summary: "Sniffer health check failing"
+          description: "Sniffer has been unhealthy for 1 minute"
+          runbook: "See RUNBOOK.md - Health Check Endpoints"
+
+      - alert: SnifferFrequentReconnects
+        expr: rate(sniffer_reconnect_count[5m]) > 0.033  # >1 per 5min
+        for: 5m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer experiencing frequent reconnections"
+          description: "Reconnect rate: {{ $value }} per second"
+          runbook: "See RUNBOOK.md - Common Errors"
+
+      - alert: SnifferDown
+        expr: up{job="sniffer"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: sniffer
+        annotations:
+          summary: "Sniffer is down"
+          description: "Sniffer has been down for 1 minute"
+          runbook: "See RUNBOOK.md - Restart Sniffer"
+
+  - name: sniffer_security
+    interval: 1m
+    rules:
+      - alert: SnifferHighSecurityDrops
+        expr: |
+          (
+            rate(sniffer_security_drop_count[5m]) 
+            / 
+            rate(sniffer_tx_seen[5m])
+          ) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "High rate of security drops"
+          description: "Security drop rate: {{ $value | humanizePercentage }}"
+          runbook: "See RUNBOOK.md - Common Errors - High Security Drops"
+
+  - name: sniffer_throughput
+    interval: 30s
+    rules:
+      - alert: SnifferLowThroughput
+        expr: rate(sniffer_tx_seen[1m]) < 100
+        for: 5m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "Sniffer throughput very low"
+          description: "Throughput: {{ $value }} tx/s (expected >1000 tx/s)"
+          runbook: "Check gRPC stream health"
+
+      - alert: SnifferNoActivity
+        expr: rate(sniffer_tx_seen[5m]) == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: sniffer
+        annotations:
+          summary: "Sniffer has no activity"
+          description: "No transactions seen for 2 minutes"
+          runbook: "See RUNBOOK.md - Troubleshooting Decision Tree"
+
+  - name: sniffer_backpressure
+    interval: 30s
+    rules:
+      - alert: SnifferBackpressureEvents
+        expr: rate(sniffer_backpressure_events[1m]) > 10
+        for: 3m
+        labels:
+          severity: warning
+          component: sniffer
+        annotations:
+          summary: "High backpressure event rate"
+          description: "Backpressure events: {{ $value }}/s"
+          runbook: "See RUNBOOK.md - Diagnostics - High Drop Rate"
+
+      - alert: SnifferHighPriorityDrops
+        expr: rate(sniffer_high_priority_dropped[1m]) > 1
+        for: 2m
+        labels:
+          severity: critical
+          component: sniffer
+        annotations:
+          summary: "HIGH priority candidates being dropped"
+          description: "HIGH priority drop rate: {{ $value }}/s"
+          runbook: "Immediate action required - increase capacity or optimize consumer"
